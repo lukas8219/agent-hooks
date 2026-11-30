@@ -33,6 +33,11 @@
       "name": "skill-retro",
       "source": "./plugins/skill-retro",
       "description": "Offer to capture reusable workflows and lessons as agent skills when a turn finishes"
+    },
+    {
+      "name": "transcript-stream",
+      "source": "./plugins/transcript-stream",
+      "description": "Publish incremental session transcripts to a LavinMQ stream over HTTP on every Stop event"
     }
   ]
 }

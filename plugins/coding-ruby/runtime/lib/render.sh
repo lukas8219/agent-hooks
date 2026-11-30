@@ -7,13 +7,26 @@
 RUNTIME=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 run_check() {
-  local check=$1 event=$2 phase report code event_name summary
+  local check=$1 event=$2 harness=${3:-claude} phase report code event_name summary
   phase=$(printf '%s' "$event" | jq -r .phase)
   [ "$phase" = pre ] && event_name=PreToolUse || event_name=PostToolUse
 
   report=$(printf '%s' "$event" | "$RUNTIME/checks/$check.sh")
   code=$?
   summary=$(printf '%s\n' "$report" | head -1)
+
+  if [ "$harness" = antigravity ]; then
+    if [ "$phase" = pre ]; then
+      if [ "$code" = 2 ]; then
+        jq -n --arg r "$report" '{decision: "deny", reason: $r}'
+      else
+        echo '{"decision":"allow"}'
+      fi
+    else
+      echo '{}'
+    fi
+    return 0
+  fi
 
   case "$code" in
     0) ;;
