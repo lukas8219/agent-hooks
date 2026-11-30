@@ -15,6 +15,7 @@ on a neutral event and never sees the harness's own payload.
 | | before an edit / after a shell command | No new comments in Crystal, found by Crystal's parser. |
 | `coding-python` | before an edit / after a shell command | No new comments in Python, found by `tokenize`. |
 | `feature-graph` | | Includes `/feature-graph` to build the cross-repo graph in Neo4j and `/verify-changed` to plan verification and run local tests for a diff. |
+| `skill-retro` | when the assistant stops | Includes `/skill-retro` and asks the model to offer a reusable skill when the turn revealed a repeatable workflow or lesson. |
 
 ## Layout
 
@@ -71,6 +72,7 @@ tree are skipped, as with the Ruby hooks.
 /plugin install coding-ruby@agent-hooks     # and/or coding-python
 /plugin install coding-crystal@agent-hooks
 /plugin install feature-graph@agent-hooks
+/plugin install skill-retro@agent-hooks
 ```
 
 **Codex:**
@@ -81,6 +83,7 @@ codex plugin add git-account@agent-hooks
 codex plugin add coding-ruby@agent-hooks    # or pick in /plugins
 codex plugin add coding-crystal@agent-hooks
 codex plugin add feature-graph@agent-hooks
+codex plugin add skill-retro@agent-hooks
 ```
 
 For hook plugins, open `/hooks` in Codex once and trust the hooks. Installing
@@ -345,6 +348,13 @@ In Claude Code on the web, set these in the environment's variables. With
 
 ## Notes
 
+- The `skill-retro` Stop hook asks the model to assess the turn and get user
+  approval before creating a skill. The bundled skill documents the Hugging
+  Face `upskill` workflow: `upskill generate <task> --from <trace> --output
+  <dir>`. The CLI does not support `--from-session`.
+- Set `SKILL_MARKETPLACE_REPO` to the marketplace repository path/name to guide
+  destination selection for broadly reusable skills. It defaults to
+  `marketplace`; project-specific skills belong in the current repository.
 - Lint and comment checks fail open. A missing linter, a crashed check or an unknown payload
   lets the action through.
 - Codex reports edits as `apply_patch` with the raw patch. `hook.sh` turns each

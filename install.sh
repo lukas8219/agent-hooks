@@ -71,7 +71,7 @@ merge_hooks() {
   ours=$(selected_hooks)
   tmp=$(mktemp)
   jq --argjson ours "$ours" --argjson extra "$extra" '
-    def mine: (.command? // "") | test("/runtime/hook\\.sh|/adapters/(claude-code|codex)\\.sh|/plugins/git-account/scripts/session-start\\.py");
+    def mine: (.command? // "") | test("/runtime/hook\\.sh|/adapters/(claude-code|codex|skill-retro)\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh");
     . * $extra
     | .hooks //= {}
     | .hooks |= with_entries(.value |= [ .[] | .hooks |= map(select(mine | not)) | select(.hooks | length > 0) ])
@@ -234,7 +234,7 @@ status() {
     [ -r "$f" ] || continue
     echo "$f"
     jq -r '.hooks // {} | to_entries[] | .key as $e | .value[] | (.matcher // "*") as $m
-           | .hooks[] | select(.command | test("/runtime/hook\\.sh|/plugins/git-account/scripts/session-start\\.py"))
+           | .hooks[] | select(.command | test("/runtime/hook\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh"))
            | "  \($e) \($m) -> \(.command | sub(".*/plugins/"; ""))"' "$f"
   done
   if git -C "${1:-.}" rev-parse --git-dir >/dev/null 2>&1; then

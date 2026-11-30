@@ -161,11 +161,13 @@ count() { jq "[.hooks // {} | .[][] .hooks[] | select(.command|test(\"$2\"))] | 
 HOME=$h "$KIT/install.sh" claude --user >/dev/null && HOME=$h "$KIT/install.sh" claude --user >/dev/null
 check "claude --user: all plugins, idempotent" "$(count "$h/.claude/settings.json" runtime/hook.sh)" 10
 check "git-account: SessionStart registered once" "$(count "$h/.claude/settings.json" scripts/session-start.py)" 1
+check "skill-retro: Stop registered once" "$(count "$h/.claude/settings.json" scripts/skill-retro.sh)" 1
 check "attribution cleared" "$(jq -c .attribution "$h/.claude/settings.json")" '{"commit":"","pr":""}'
 HOME=$h "$KIT/install.sh" claude --user --only coding-python >/dev/null
 check "--only narrows and drops the rest" "$(count "$h/.claude/settings.json" runtime/hook.sh)" 2
 check "--only keeps only python hooks" "$(count "$h/.claude/settings.json" 'coding-python/')" 2
 check "--only removes git-account startup hook" "$(count "$h/.claude/settings.json" scripts/session-start.py)" 0
+check "--only removes skill-retro stop hook" "$(count "$h/.claude/settings.json" scripts/skill-retro.sh)" 0
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"mine.sh"}]}]}}' > "$h/.claude/settings.json"
 HOME=$h "$KIT/install.sh" claude --user --only coding-ruby >/dev/null
 check "foreign hooks are kept" "$(count "$h/.claude/settings.json" mine.sh)" 1
@@ -174,9 +176,13 @@ check "claude --project writes repo settings" "$(count "$r/.claude/settings.json
 check "repo settings stay out of git status" "$(git -C "$r" status --porcelain)" ""
 HOME=$h CODEX_HOME=$h/.codex "$KIT/install.sh" codex --user >/dev/null
 check "codex hooks registered" "$(count "$h/.codex/hooks.json" runtime/hook.sh)" 10
-for s in feature-graph verify-changed; do
+for s in feature-graph verify-changed skill-retro; do
   [ -f "$h/.codex/skills/$s/SKILL.md" ] && ok "codex: $s is linked" || no "codex: $s missing"
 done
+check "skill-retro Stop hook blocks once" "$(echo '{"stop_hook_active":false}' | "$KIT/plugins/skill-retro/scripts/skill-retro.sh" | verdict)" block
+check "skill-retro Stop hook skips when active" "$(echo '{"stop_hook_active":true}' | "$KIT/plugins/skill-retro/scripts/skill-retro.sh" | verdict)" allow
+check "skill-retro Stop hook honors SKILL_MARKETPLACE_REPO" \
+  "$(echo '{}' | SKILL_MARKETPLACE_REPO=team/skills "$KIT/plugins/skill-retro/scripts/skill-retro.sh" | jq -r '.reason | contains("team/skills")')" true
 [ -f "$h/.codex/skills/verify-changed/../feature-graph/scripts/graph.py" ] \
   && ok "codex: verify-changed reaches the shared client" || no "codex: shared client missing"
 "$KIT/install.sh" claude --user --only nope >/dev/null 2>&1 && no "unknown plugin accepted" || ok "unknown plugin rejected"

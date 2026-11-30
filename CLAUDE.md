@@ -9,8 +9,8 @@ installer route by setting `AGENT_HOOKS_INSTALL_MODE=manual`.
 This file sets up the agent-hooks plugins: `coding-ruby` (RuboCop on the lines
 you change, a RuboCop gate on `git commit`, no new comments), `coding-python`
 (no new comments), `coding-crystal` (Ameba on changed lines, an Ameba commit
-gate, no new comments) and `feature-graph` (the `/feature-graph` and `/verify-changed`
-skills). It is
+gate, no new comments), `feature-graph` (the `/feature-graph` and `/verify-changed`
+skills), and `skill-retro` (the `/skill-retro` skill and `Stop` hook). It is
 read either from the kit's own repo or from `~/.claude/CLAUDE.md`, where
 `web/setup.sh` puts it in Claude Code on the web.
 
