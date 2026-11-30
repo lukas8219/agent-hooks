@@ -186,6 +186,48 @@ check "skill-retro Stop hook honors SKILL_MARKETPLACE_REPO" \
 [ -f "$h/.codex/skills/verify-changed/../feature-graph/scripts/graph.py" ] \
   && ok "codex: verify-changed reaches the shared client" || no "codex: shared client missing"
 "$KIT/install.sh" claude --user --only nope >/dev/null 2>&1 && no "unknown plugin accepted" || ok "unknown plugin rejected"
+<<<<<<< Updated upstream
+=======
+HOME=$h "$KIT/install.sh" antigravity --user >/dev/null && HOME=$h "$KIT/install.sh" antigravity --user >/dev/null
+check "antigravity --user: transcript-stream flat Stop hook" \
+  "$(jq -r '.["agent-hooks-transcript-stream"].Stop | length' "$h/.gemini/config/hooks.json")" 1
+check "antigravity --user: coding-ruby PreToolUse matcher translated" \
+  "$(jq -r '.["agent-hooks-coding-ruby"].PreToolUse[0].matcher' "$h/.gemini/config/hooks.json")" "write_file|edit_file"
+echo '{"custom-user-hook":{"Stop":[{"type":"command","command":"keep.sh"}]}}' > "$h/.gemini/config/hooks.json"
+HOME=$h "$KIT/install.sh" antigravity --user --only transcript-stream >/dev/null
+check "antigravity --only preserves foreign hooks" \
+  "$(jq -r '.["custom-user-hook"].Stop[0].command' "$h/.gemini/config/hooks.json")" "keep.sh"
+check "antigravity --only drops unselected plugins" \
+  "$(jq -r 'has("agent-hooks-coding-ruby")' "$h/.gemini/config/hooks.json")" "false"
+HOME=$h "$KIT/install.sh" antigravity --project "$r" --only transcript-stream >/dev/null
+check "antigravity --project writes .agents/hooks.json" \
+  "$(jq -r '.["agent-hooks-transcript-stream"].Stop | length' "$r/.agents/hooks.json")" 1
+check "antigravity .agents/hooks.json stays out of git status" "$(git -C "$r" status --porcelain)" ""
+rt=$(new_repo)
+mkdir -p "$rt/.agents/skills/project-skill" "$rt/.agents/skills/skill-retro"
+echo '{}' > "$rt/.agents/hooks.json"
+printf 'project\n' > "$rt/.agents/skills/project-skill/SKILL.md"
+printf 'local copy\n' > "$rt/.agents/skills/skill-retro/SKILL.md"
+git -C "$rt" add .agents/hooks.json .agents/skills/project-skill/SKILL.md .agents/skills/skill-retro/SKILL.md
+git -C "$rt" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm tracked-agents
+HOME=$h "$KIT/install.sh" antigravity --project "$rt" --only transcript-stream >/dev/null \
+  && ok "antigravity --project handles tracked .agents/skills" || no "antigravity --project failed on tracked .agents/skills"
+check "tracked .agents/hooks.json marked skip-worktree" "$(git -C "$rt" status --porcelain)" ""
+HOME=$h "$KIT/install.sh" antigravity --project "$rt" >/dev/null \
+  && ok "antigravity --project links skills beside tracked .agents/skills" || no "antigravity --project full install failed on tracked .agents/skills"
+[ ! -e "$rt/.agents/skills/skill-retro/skill-retro" ] && [ -L "$rt/.agents/skills/feature-graph" ] \
+  && ok "existing real skill dir kept without nested symlink" || no "existing real skill dir clobbered"
+check "linked kit skills stay out of git status" "$(git -C "$rt" status --porcelain)" ""
+mkdir -p "$rt/.agents/skills/new-project-skill"
+printf 'new\n' > "$rt/.agents/skills/new-project-skill/SKILL.md"
+check "new project skill under .agents/skills is still untracked" \
+  "$(git -C "$rt" status --porcelain)" "?? .agents/skills/new-project-skill/"
+rm -rf "$rt"
+check "antigravity edit_file comment -> deny" \
+  "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  # note\n  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "deny"
+check "antigravity clean edit_file -> allow" \
+  "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "allow"
+>>>>>>> Stashed changes
 rm -rf "$h" "$r"
 
 python3 -B -m unittest discover -s "$KIT/tests" -p test_git_identity.py \
