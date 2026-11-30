@@ -127,7 +127,7 @@ merge_antigravity_hooks() {
 }
 
 link_skills() {
-  local dest=$1 p s name linked=false
+  local dest=$1 repo=${2:-} p s name linked=false
   for s in "$dest"/*; do
     [ -L "$s" ] || continue
     case "$(readlink "$s")" in
@@ -137,16 +137,26 @@ link_skills() {
   for p in ${ONLY//,/ }; do
     for s in "$KIT/plugins/$p/skills"/*/; do
       [ -f "$s/SKILL.md" ] || continue
-      mkdir -p "$dest"
       name=$(basename "$s")
+      if [ -e "$dest/$name" ] && [ ! -L "$dest/$name" ]; then
+        say "skill $name: keeping existing $dest/$name"
+        continue
+      fi
+      mkdir -p "$dest"
       ln -sfn "${s%/}" "$dest/$name"
       say "skill $name -> $dest/$name"
+      [ -n "$repo" ] && keep_out_of_git "$repo" "${dest#"$repo"/}/$name"
       linked=true
     done
   done
-  if [ "$linked" = true ] && command -v hunk >/dev/null && [ ! -e "$dest/hunk-review/SKILL.md" ]; then
-    mkdir -p "$dest/hunk-review"
-    ln -sfn "$(hunk skill path)" "$dest/hunk-review/SKILL.md" && say "skill hunk-review -> $dest/hunk-review"
+  if [ "$linked" = true ] && command -v hunk >/dev/null; then
+    local hunk_skill
+    hunk_skill=$(hunk skill path 2>/dev/null || true)
+    if [ -n "$hunk_skill" ] && { [ ! -e "$dest/hunk-review/SKILL.md" ] || [ "$(readlink "$dest/hunk-review/SKILL.md" 2>/dev/null || true)" = "$hunk_skill" ]; }; then
+      mkdir -p "$dest/hunk-review"
+      ln -sfn "$hunk_skill" "$dest/hunk-review/SKILL.md" && say "skill hunk-review -> $dest/hunk-review"
+      [ -n "$repo" ] && keep_out_of_git "$repo" "${dest#"$repo"/}/hunk-review/SKILL.md"
+    fi
   fi
 }
 
@@ -155,9 +165,9 @@ link_skills() {
 keep_out_of_git() {
   local repo=$1 rel=$2
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  [ -e "$repo/$rel" ] || return 0
-  if git -C "$repo" ls-files --error-unmatch "$rel" >/dev/null 2>&1; then
-    git -C "$repo" update-index --skip-worktree "$rel"
+  [ -e "$repo/$rel" ] || [ -L "$repo/$rel" ] || return 0
+  if git -C "$repo" rev-parse --verify --quiet ":$rel" >/dev/null; then
+    git -C "$repo" update-index --skip-worktree -- "$rel"
     say "$rel is tracked: marked skip-worktree so our edits stay out of commits"
     say "  undo with: git -C $repo update-index --no-skip-worktree $rel && git -C $repo checkout $rel"
   else
@@ -226,8 +236,7 @@ install_claude() {
   else
     merge_hooks "$DIR/.claude/settings.json" "$prefs"
     keep_out_of_git "$DIR" .claude/settings.json
-    link_skills "$DIR/.claude/skills"
-    keep_out_of_git "$DIR" .claude/skills
+    link_skills "$DIR/.claude/skills" "$DIR"
   fi
 }
 
@@ -258,8 +267,7 @@ install_antigravity() {
   else
     merge_antigravity_hooks "$DIR/.agents/hooks.json"
     keep_out_of_git "$DIR" .agents/hooks.json
-    link_skills "$DIR/.agents/skills"
-    keep_out_of_git "$DIR" .agents/skills
+    link_skills "$DIR/.agents/skills" "$DIR"
   fi
 }
 

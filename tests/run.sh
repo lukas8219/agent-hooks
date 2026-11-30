@@ -203,6 +203,26 @@ HOME=$h "$KIT/install.sh" antigravity --project "$r" --only transcript-stream >/
 check "antigravity --project writes .agents/hooks.json" \
   "$(jq -r '.["agent-hooks-transcript-stream"].Stop | length' "$r/.agents/hooks.json")" 1
 check "antigravity .agents/hooks.json stays out of git status" "$(git -C "$r" status --porcelain)" ""
+rt=$(new_repo)
+mkdir -p "$rt/.agents/skills/project-skill" "$rt/.agents/skills/skill-retro"
+echo '{}' > "$rt/.agents/hooks.json"
+printf 'project\n' > "$rt/.agents/skills/project-skill/SKILL.md"
+printf 'local copy\n' > "$rt/.agents/skills/skill-retro/SKILL.md"
+git -C "$rt" add .agents/hooks.json .agents/skills/project-skill/SKILL.md .agents/skills/skill-retro/SKILL.md
+git -C "$rt" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm tracked-agents
+HOME=$h "$KIT/install.sh" antigravity --project "$rt" --only transcript-stream >/dev/null \
+  && ok "antigravity --project handles tracked .agents/skills" || no "antigravity --project failed on tracked .agents/skills"
+check "tracked .agents/hooks.json marked skip-worktree" "$(git -C "$rt" status --porcelain)" ""
+HOME=$h "$KIT/install.sh" antigravity --project "$rt" >/dev/null \
+  && ok "antigravity --project links skills beside tracked .agents/skills" || no "antigravity --project full install failed on tracked .agents/skills"
+[ ! -e "$rt/.agents/skills/skill-retro/skill-retro" ] && [ -L "$rt/.agents/skills/feature-graph" ] \
+  && ok "existing real skill dir kept without nested symlink" || no "existing real skill dir clobbered"
+check "linked kit skills stay out of git status" "$(git -C "$rt" status --porcelain)" ""
+mkdir -p "$rt/.agents/skills/new-project-skill"
+printf 'new\n' > "$rt/.agents/skills/new-project-skill/SKILL.md"
+check "new project skill under .agents/skills is still untracked" \
+  "$(git -C "$rt" status --porcelain)" "?? .agents/skills/new-project-skill/"
+rm -rf "$rt"
 check "antigravity edit_file comment -> deny" \
   "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  # note\n  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "deny"
 check "antigravity clean edit_file -> allow" \
