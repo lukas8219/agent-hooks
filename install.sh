@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Registers this kit's plugins with an agent harness without a plugin manager.
 #
-#   ./install.sh deps                                install jq/ruby/rubocop/hunk where missing
-#   ./install.sh claude --user          [--only ...] ~/.claude/settings.json
-#   ./install.sh claude --project <dir> [--only ...] <dir>/.claude/settings.json (cloud sessions)
-#   ./install.sh codex  --user          [--only ...] ${CODEX_HOME:-~/.codex}/hooks.json
-#   ./install.sh codex  --project <dir> [--only ...] <dir>/.codex/hooks.json
-#   ./install.sh git-identity --user|--project <dir> configure Git commit identity
-#   ./install.sh git-signing  --user|--project <dir> configure remote Git signing
-#   ./install.sh status [dir]                        show what is registered where
-#   ./install.sh list                                list the plugins
+#   ./install.sh deps                                      install jq/ruby/rubocop/hunk where missing
+#   ./install.sh claude      --user          [--only ...]  ~/.claude/settings.json
+#   ./install.sh claude      --project <dir> [--only ...]  <dir>/.claude/settings.json (cloud sessions)
+#   ./install.sh codex       --user          [--only ...]  ${CODEX_HOME:-~/.codex}/hooks.json
+#   ./install.sh codex       --project <dir> [--only ...]  <dir>/.codex/hooks.json
+#   ./install.sh antigravity --user          [--only ...]  ${ANTIGRAVITY_CONFIG_DIR:-~/.gemini/config}/hooks.json
+#   ./install.sh antigravity --project <dir> [--only ...]  <dir>/.agents/hooks.json
+#   ./install.sh git-identity --user|--project <dir>       configure Git commit identity
+#   ./install.sh git-signing  --user|--project <dir>       configure remote Git signing
+#   ./install.sh status [dir]                              show what is registered where
+#   ./install.sh list                                      list the plugins
 #
 # --only takes a comma-separated list of plugins (see `list`); default is all.
 # AGENT_HOOKS_GIT_NAME and AGENT_HOOKS_GIT_EMAIL opt in to setting Git identity.
@@ -71,12 +73,55 @@ merge_hooks() {
   ours=$(selected_hooks)
   tmp=$(mktemp)
   jq --argjson ours "$ours" --argjson extra "$extra" '
-    def mine: (.command? // "") | test("/runtime/hook\\.sh|/adapters/(claude-code|codex|skill-retro)\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh");
+    def mine: (.command? // "") | test("/runtime/hook\\.sh|/adapters/(claude-code|codex|skill-retro)\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh|/plugins/transcript-stream/scripts/transcript-stream\\.py");
     . * $extra
     | .hooks //= {}
     | .hooks |= with_entries(.value |= [ .[] | .hooks |= map(select(mine | not)) | select(.hooks | length > 0) ])
     | reduce ($ours | keys[]) as $ev (.; .hooks[$ev] += $ours[$ev])
     | .hooks |= with_entries(select(.value | length > 0))' "$file" > "$tmp"
+  mv "$tmp" "$file"
+  say "plugins ${ONLY//,/, } -> $file"
+}
+
+# Antigravity hooks.json: top-level keys are hook names, PreToolUse/PostToolUse
+# keep {matcher, hooks}, while SessionStart/Stop/PreInvocation/PostInvocation
+# are flat handler lists.
+selected_antigravity_hooks() {
+  local p f
+  for p in ${ONLY//,/ }; do
+    f=$KIT/plugins/$p/hooks/hooks.json
+    [ -f "$f" ] || continue
+    jq --arg name "agent-hooks-$p" --arg root "$KIT/plugins/$p" '
+      def map_matcher:
+        if . == "Write|Edit|MultiEdit|apply_patch" then "write_file|edit_file"
+        elif . == "Bash" then "run_command"
+        else (. // "*") end;
+      def handler:
+        {type: (.type // "command"),
+         command: (.command | gsub("\\$\\{CLAUDE_PLUGIN_ROOT\\}"; $root)),
+         timeout: .timeout}
+        | with_entries(select(.value != null));
+      (.hooks // {})
+      | with_entries(
+          if .key == "PreToolUse" or .key == "PostToolUse" then
+            .value |= [ .[] | {matcher: (.matcher | map_matcher), hooks: [ .hooks[] | handler ]} ]
+          else
+            .value |= [ .[] | (.hooks? // [.])[] | handler ]
+          end)
+      | if length > 0 then {($name): .} else {} end' "$f"
+  done | jq -s 'add // {}'
+}
+
+merge_antigravity_hooks() {
+  local file=$1 ours tmp
+  mkdir -p "$(dirname "$file")"
+  [ -s "$file" ] || echo '{}' > "$file"
+  ours=$(selected_antigravity_hooks)
+  tmp=$(mktemp)
+  jq --argjson ours "$ours" '
+    def mine_cmd: (.command? // "") | test("/runtime/hook\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh|/plugins/transcript-stream/scripts/transcript-stream\\.py");
+    def mine_entry: (.key | startswith("agent-hooks-")) or ([.value | .. | objects | select(mine_cmd)] | length > 0);
+    with_entries(select(mine_entry | not)) + $ours' "$file" > "$tmp"
   mv "$tmp" "$file"
   say "plugins ${ONLY//,/, } -> $file"
 }
@@ -210,8 +255,6 @@ install_codex() {
   say "Codex skips new or changed hooks until you trust them: run /hooks in Codex once."
 }
 
-<<<<<<< Updated upstream
-=======
 install_antigravity() {
   need_jq; parse_args "$@"
   validate_git_signing
@@ -227,8 +270,6 @@ install_antigravity() {
     link_skills "$DIR/.agents/skills" "$DIR"
   fi
 }
-
->>>>>>> Stashed changes
 install_deps() {
   local sudo=""
   [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null && sudo="sudo"; }
@@ -257,13 +298,21 @@ install_deps() {
 }
 
 status() {
-  local f
+  local f agy_dir=${ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}
   for f in "$HOME/.claude/settings.json" "${CODEX_HOME:-$HOME/.codex}/hooks.json" "${1:-.}/.claude/settings.json" "${1:-.}/.codex/hooks.json"; do
     [ -r "$f" ] || continue
     echo "$f"
     jq -r '.hooks // {} | to_entries[] | .key as $e | .value[] | (.matcher // "*") as $m
-           | .hooks[] | select(.command | test("/runtime/hook\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh"))
+           | .hooks[] | select(.command | test("/runtime/hook\\.sh|/plugins/git-account/scripts/session-start\\.py|/plugins/skill-retro/scripts/skill-retro\\.sh|/plugins/transcript-stream/scripts/transcript-stream\\.py"))
            | "  \($e) \($m) -> \(.command | sub(".*/plugins/"; ""))"' "$f"
+  done
+  for f in "$agy_dir/hooks.json" "${1:-.}/.agents/hooks.json"; do
+    [ -r "$f" ] || continue
+    echo "$f"
+    jq -r 'to_entries[] | select(.key | startswith("agent-hooks-"))
+           | .value | to_entries[] | select(.key != "enabled") | .key as $e
+           | .value[] | if has("hooks") then (.matcher // "*") as $m | .hooks[] | "  \($e) \($m) -> \(.command | sub(".*/plugins/"; ""))"
+                        else "  \($e) * -> \(.command | sub(".*/plugins/"; ""))" end' "$f"
   done
   if git -C "${1:-.}" rev-parse --git-dir >/dev/null 2>&1; then
     echo "Git identity in ${1:-.} (includes environment overrides):"
@@ -278,18 +327,19 @@ status() {
 list() {
   local p
   for p in $(all_plugins); do
-    printf '  %-14s %s\n' "$p" "$(jq -r .description "$KIT/plugins/$p/.claude-plugin/plugin.json")"
+    printf '  %-18s %s\n' "$p" "$(jq -r .description "$KIT/plugins/$p/.claude-plugin/plugin.json")"
   done
 }
 
 cmd=${1:-}; shift || true
 case "$cmd" in
-  deps)   install_deps ;;
-  claude) install_claude "$@" ;;
-  codex)  install_codex "$@" ;;
+  deps)        install_deps ;;
+  claude)      install_claude "$@" ;;
+  codex)       install_codex "$@" ;;
+  antigravity) install_antigravity "$@" ;;
   git-identity) parse_args "$@"; configure_git_identity ;;
   git-signing) parse_args "$@"; configure_git_signing ;;
-  status) status "$@" ;;
-  list)   list ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  status)      status "$@" ;;
+  list)        list ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

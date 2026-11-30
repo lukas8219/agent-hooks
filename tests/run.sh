@@ -186,8 +186,6 @@ check "skill-retro Stop hook honors SKILL_MARKETPLACE_REPO" \
 [ -f "$h/.codex/skills/verify-changed/../feature-graph/scripts/graph.py" ] \
   && ok "codex: verify-changed reaches the shared client" || no "codex: shared client missing"
 "$KIT/install.sh" claude --user --only nope >/dev/null 2>&1 && no "unknown plugin accepted" || ok "unknown plugin rejected"
-<<<<<<< Updated upstream
-=======
 HOME=$h "$KIT/install.sh" antigravity --user >/dev/null && HOME=$h "$KIT/install.sh" antigravity --user >/dev/null
 check "antigravity --user: transcript-stream flat Stop hook" \
   "$(jq -r '.["agent-hooks-transcript-stream"].Stop | length' "$h/.gemini/config/hooks.json")" 1
@@ -227,7 +225,6 @@ check "antigravity edit_file comment -> deny" \
   "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  # note\n  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "deny"
 check "antigravity clean edit_file -> allow" \
   "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "allow"
->>>>>>> Stashed changes
 rm -rf "$h" "$r"
 
 python3 -B -m unittest discover -s "$KIT/tests" -p test_git_identity.py \
