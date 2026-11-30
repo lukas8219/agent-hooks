@@ -1,0 +1,11 @@
+{
+  "transcript-stream": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./scripts/transcript-stream.py",
+        "timeout": 15
+      }
+    ]
+  }
+}

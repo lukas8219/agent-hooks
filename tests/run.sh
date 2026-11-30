@@ -162,12 +162,14 @@ HOME=$h "$KIT/install.sh" claude --user >/dev/null && HOME=$h "$KIT/install.sh" 
 check "claude --user: all plugins, idempotent" "$(count "$h/.claude/settings.json" runtime/hook.sh)" 10
 check "git-account: SessionStart registered once" "$(count "$h/.claude/settings.json" scripts/session-start.py)" 1
 check "skill-retro: Stop registered once" "$(count "$h/.claude/settings.json" scripts/skill-retro.sh)" 1
+check "transcript-stream: Stop registered once" "$(count "$h/.claude/settings.json" scripts/transcript-stream.py)" 1
 check "attribution cleared" "$(jq -c .attribution "$h/.claude/settings.json")" '{"commit":"","pr":""}'
 HOME=$h "$KIT/install.sh" claude --user --only coding-python >/dev/null
 check "--only narrows and drops the rest" "$(count "$h/.claude/settings.json" runtime/hook.sh)" 2
 check "--only keeps only python hooks" "$(count "$h/.claude/settings.json" 'coding-python/')" 2
 check "--only removes git-account startup hook" "$(count "$h/.claude/settings.json" scripts/session-start.py)" 0
 check "--only removes skill-retro stop hook" "$(count "$h/.claude/settings.json" scripts/skill-retro.sh)" 0
+check "--only removes transcript-stream stop hook" "$(count "$h/.claude/settings.json" scripts/transcript-stream.py)" 0
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"mine.sh"}]}]}}' > "$h/.claude/settings.json"
 HOME=$h "$KIT/install.sh" claude --user --only coding-ruby >/dev/null
 check "foreign hooks are kept" "$(count "$h/.claude/settings.json" mine.sh)" 1
@@ -186,6 +188,25 @@ check "skill-retro Stop hook honors SKILL_MARKETPLACE_REPO" \
 [ -f "$h/.codex/skills/verify-changed/../feature-graph/scripts/graph.py" ] \
   && ok "codex: verify-changed reaches the shared client" || no "codex: shared client missing"
 "$KIT/install.sh" claude --user --only nope >/dev/null 2>&1 && no "unknown plugin accepted" || ok "unknown plugin rejected"
+HOME=$h "$KIT/install.sh" antigravity --user >/dev/null && HOME=$h "$KIT/install.sh" antigravity --user >/dev/null
+check "antigravity --user: transcript-stream flat Stop hook" \
+  "$(jq -r '.["agent-hooks-transcript-stream"].Stop | length' "$h/.gemini/config/hooks.json")" 1
+check "antigravity --user: coding-ruby PreToolUse matcher translated" \
+  "$(jq -r '.["agent-hooks-coding-ruby"].PreToolUse[0].matcher' "$h/.gemini/config/hooks.json")" "write_file|edit_file"
+echo '{"custom-user-hook":{"Stop":[{"type":"command","command":"keep.sh"}]}}' > "$h/.gemini/config/hooks.json"
+HOME=$h "$KIT/install.sh" antigravity --user --only transcript-stream >/dev/null
+check "antigravity --only preserves foreign hooks" \
+  "$(jq -r '.["custom-user-hook"].Stop[0].command' "$h/.gemini/config/hooks.json")" "keep.sh"
+check "antigravity --only drops unselected plugins" \
+  "$(jq -r 'has("agent-hooks-coding-ruby")' "$h/.gemini/config/hooks.json")" "false"
+HOME=$h "$KIT/install.sh" antigravity --project "$r" --only transcript-stream >/dev/null
+check "antigravity --project writes .agents/hooks.json" \
+  "$(jq -r '.["agent-hooks-transcript-stream"].Stop | length' "$r/.agents/hooks.json")" 1
+check "antigravity .agents/hooks.json stays out of git status" "$(git -C "$r" status --porcelain)" ""
+check "antigravity edit_file comment -> deny" \
+  "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  # note\n  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "deny"
+check "antigravity clean edit_file -> allow" \
+  "$(jq -nc '{hookEventName:"PreToolUse",cwd:"/tmp",toolCall:{name:"edit_file",args:{Path:"/tmp/v.rb",Target:"  1",Replacement:"  2"}}}' | "$HOOK" no-new-comments | jq -r .decision)" "allow"
 rm -rf "$h" "$r"
 
 python3 -B -m unittest discover -s "$KIT/tests" -p test_git_identity.py \
@@ -194,6 +215,8 @@ python3 -B -m unittest discover -s "$KIT/tests" -p test_git_signing.py \
   && ok "Remote Git signing installation and renewal" || no "Git signing tests failed"
 python3 -B -m unittest discover -s "$KIT/tests" -p test_git_account.py \
   && ok "Cached Git account plugin startup and recovery" || no "Git account plugin tests failed"
+python3 -B -m unittest discover -s "$KIT/tests" -p test_transcript_stream.py \
+  && ok "LavinMQ HTTP incremental transcript stream" || no "Transcript stream tests failed"
 
 echo "10. feature-graph: graph.py"
 G="python3 -I $KIT/plugins/feature-graph/skills/feature-graph/scripts/graph.py"

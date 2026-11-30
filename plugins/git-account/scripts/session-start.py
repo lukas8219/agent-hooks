@@ -12,8 +12,11 @@ sys.dont_write_bytecode = True
 import git_signing as signing
 
 
-def context(message):
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": message}}))
+def context(message, antigravity=False):
+    if antigravity:
+        print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": message}}]}))
+    else:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": message}}))
 
 
 def identity():
@@ -46,13 +49,24 @@ def configure_identity(value, directory, scope):
     return ""
 
 
+ANTIGRAVITY = False
+
+
 def main():
-    payload = json.loads(sys.stdin.read(65537))
-    if payload.get("hook_event_name") != "SessionStart":
+    global ANTIGRAVITY
+    raw = sys.stdin.read(65537)
+    ANTIGRAVITY = '"hookEventName"' in raw
+    payload = json.loads(raw)
+    event = payload.get("hookEventName") if ANTIGRAVITY else payload.get("hook_event_name")
+    if event != "SessionStart":
+        if ANTIGRAVITY:
+            print("{}")
         return
     wants_signing = any(os.environ.get("AGENT_HOOKS_SIGN_" + key) for key in signing.VARIABLES)
     wants_identity = bool(os.environ.get("AGENT_HOOKS_GIT_NAME") or os.environ.get("AGENT_HOOKS_GIT_EMAIL"))
     if not wants_signing and not wants_identity:
+        if ANTIGRAVITY:
+            print("{}")
         return
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX"):
         os.environ.pop(key, None)
@@ -61,7 +75,7 @@ def main():
         ["git", "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
     )
     if result.returncode:
-        context("git-account: no working Git repository at session startup; run Git setup in each repository before committing.")
+        context("git-account: no working Git repository at session startup; run Git setup in each repository before committing.", ANTIGRAVITY)
         return
     directory = result.stdout.strip()
     scope = "worktree" if signing.git(directory, "config", "--bool", "--get", "extensions.worktreeConfig", missing=True) == "true" else "local"
@@ -80,17 +94,17 @@ def main():
                 guard = " Git now requires signing but has no usable signer until setup succeeds."
             except (ValueError, OSError):
                 guard = " Git configuration could not be updated; this hook cannot enforce signing."
-        context(f"git-account setup failed: {error}.{guard} Fix the configuration before committing; do not bypass signing.")
+        context(f"git-account setup failed: {error}.{guard} Fix the configuration before committing; do not bypass signing.", ANTIGRAVITY)
         return
     configured = " and ".join(part for part, active in (("identity", account), ("remote signing", config)) if active)
     message = f"git-account configured Git {configured} for {directory}.{warning}"
     if config:
         message += " Authorization is checked when signing. If signing later fails: " + signing.RENEWAL
-    context(message)
+    context(message, ANTIGRAVITY)
 
 
 if __name__ == "__main__":
     try:
         main()
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
-        context(f"git-account could not configure this session: {error}. Do not commit until requested Git setup succeeds.")
+        context(f"git-account could not configure this session: {error}. Do not commit until requested Git setup succeeds.", ANTIGRAVITY)
