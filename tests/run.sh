@@ -162,12 +162,14 @@ HOME=$h "$KIT/install.sh" claude --user >/dev/null && HOME=$h "$KIT/install.sh" 
 check "claude --user: all plugins, idempotent" "$(count "$h/.claude/settings.json" runtime/hook.sh)" 10
 check "git-account: SessionStart registered once" "$(count "$h/.claude/settings.json" scripts/session-start.py)" 1
 check "skill-retro: Stop registered once" "$(count "$h/.claude/settings.json" scripts/skill-retro.sh)" 1
+check "transcript-stream: Stop registered once" "$(count "$h/.claude/settings.json" scripts/transcript-stream.py)" 1
 check "attribution cleared" "$(jq -c .attribution "$h/.claude/settings.json")" '{"commit":"","pr":""}'
 HOME=$h "$KIT/install.sh" claude --user --only coding-python >/dev/null
 check "--only narrows and drops the rest" "$(count "$h/.claude/settings.json" runtime/hook.sh)" 2
 check "--only keeps only python hooks" "$(count "$h/.claude/settings.json" 'coding-python/')" 2
 check "--only removes git-account startup hook" "$(count "$h/.claude/settings.json" scripts/session-start.py)" 0
 check "--only removes skill-retro stop hook" "$(count "$h/.claude/settings.json" scripts/skill-retro.sh)" 0
+check "--only removes transcript-stream stop hook" "$(count "$h/.claude/settings.json" scripts/transcript-stream.py)" 0
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"mine.sh"}]}]}}' > "$h/.claude/settings.json"
 HOME=$h "$KIT/install.sh" claude --user --only coding-ruby >/dev/null
 check "foreign hooks are kept" "$(count "$h/.claude/settings.json" mine.sh)" 1
@@ -233,6 +235,8 @@ python3 -B -m unittest discover -s "$KIT/tests" -p test_git_signing.py \
   && ok "Remote Git signing installation and renewal" || no "Git signing tests failed"
 python3 -B -m unittest discover -s "$KIT/tests" -p test_git_account.py \
   && ok "Cached Git account plugin startup and recovery" || no "Git account plugin tests failed"
+python3 -B -m unittest discover -s "$KIT/tests" -p test_transcript_stream.py \
+  && ok "LavinMQ HTTP incremental transcript stream" || no "Transcript stream tests failed"
 
 echo "10. feature-graph: graph.py"
 G="python3 -I $KIT/plugins/feature-graph/skills/feature-graph/scripts/graph.py"

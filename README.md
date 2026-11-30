@@ -1,8 +1,8 @@
 # agent-hooks
 
 Plugins of guards and skills for coding agents. Install only the ones you
-want. They work the same in Claude Code and Codex, because every check runs
-on a neutral event and never sees the harness's own payload.
+want. They work across Claude Code, Codex, and Antigravity, because every check
+runs on a neutral event and never sees the harness's own payload.
 
 | Plugin | Hook | What it does |
 |---|---|---|
@@ -16,6 +16,7 @@ on a neutral event and never sees the harness's own payload.
 | `coding-python` | before an edit / after a shell command | No new comments in Python, found by `tokenize`. |
 | `feature-graph` | | Includes `/feature-graph` to build the cross-repo graph in Neo4j and `/verify-changed` to plan verification and run local tests for a diff. |
 | `skill-retro` | when the assistant stops | Includes `/skill-retro` and asks the model to offer a reusable skill when the turn revealed a repeatable workflow or lesson. |
+| `transcript-stream` | when the assistant stops | Publishes incremental transcript deltas per `conversationId` to a LavinMQ stream over HTTP (`x-stream-filter-value` tagged). |
 
 ## Layout
 
@@ -92,10 +93,12 @@ a plugin doesn't trust its hooks. Installing `feature-graph` includes both skill
 The former `skills` plugin is now named `feature-graph`. If you installed it
 through a plugin manager, uninstall `skills` and install `feature-graph`.
 
-**Without a plugin manager:** `./install.sh claude|codex --user [--only
-coding-ruby,feature-graph]` writes the hooks into the harness
-settings and links the selected skills. Rerunning updates existing skill links
-and removes this checkout's links for unselected plugins. Use the
+**Without a plugin manager (Claude, Codex, Antigravity):** `./install.sh
+claude|codex|antigravity --user [--only transcript-stream,coding-ruby]` writes
+the hooks into the harness settings (`~/.gemini/config/hooks.json` for all
+Antigravity processes on the machine, or `<dir>/.agents/hooks.json` with
+`--project <dir>`) and links the selected skills. Rerunning updates existing
+skill links and removes this checkout's links for unselected plugins. Use the
 plugin manager or the script, not both, or every hook runs twice.
 `./install.sh list` shows the plugins, and `./install.sh status [repo]` shows
 what is registered where.
@@ -345,6 +348,30 @@ traversal, certification, or improved task success without behavioral evaluation
 In Claude Code on the web, set these in the environment's variables. With
 `NEO4J_URI` set, `tests/run.sh` also runs a round trip against the database
 (it creates and then deletes `test-fg/*` nodes).
+
+## LavinMQ transcript stream
+
+`transcript-stream` runs on every `Stop` event, tracks the last published line
+per `conversationId`, and publishes only newly appended transcript steps to
+LavinMQ's HTTP API (`POST /api/exchanges/{vhost}/{exchange}/publish`) using
+Python's standard library. Messages carry `delivery_mode: 2` and set
+`x-stream-filter-value` so consumers on a LavinMQ stream queue
+(`x-queue-type: stream`) can filter by `conversationId` on the broker. When
+`LAVINMQ_URL` is unset or LavinMQ is unreachable, the hook fails open without
+advancing the cursor, so the next `Stop` delivers any missed steps.
+
+| Env var | |
+|---|---|
+| `LAVINMQ_URL` | `http(s)://host:15672` or `amqp(s)://user:pass@host/vhost` |
+| `LAVINMQ_USERNAME`, `LAVINMQ_PASSWORD` | Basic auth credentials (default `guest`/`guest` when absent from URL) |
+| `LAVINMQ_VHOST` | Virtual host (default `/`, or path from `amqp(s)://`) |
+| `LAVINMQ_EXCHANGE` | Exchange name (default `amq.default`) |
+| `LAVINMQ_STREAM`, `LAVINMQ_ROUTING_KEY` | Target stream queue / routing key (default `antigravity-transcripts`) |
+| `LAVINMQ_STREAM_FILTER` | Optional comma-separated filter tags prepended to `conversationId` in `x-stream-filter-value` |
+| `LAVINMQ_ENSURE_STREAM` | Set `true` to declare the durable stream queue via HTTP `PUT /api/queues/...` if missing |
+| `LAVINMQ_TRANSCRIPT_MODE` | `compact` (default, `transcript.jsonl`) or `full` (`transcript_full.jsonl` when present) |
+| `LAVINMQ_MAX_STEPS` | Optional max steps per HTTP publish batch (`0` = all new steps in one message) |
+| `LAVINMQ_STATE_DIR` | Cursor state directory (defaults to `PLUGIN_DATA` or `~/.local/state/agent-hooks/transcript-stream`) |
 
 ## Notes
 

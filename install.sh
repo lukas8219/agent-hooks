@@ -270,6 +270,7 @@ install_antigravity() {
     link_skills "$DIR/.agents/skills" "$DIR"
   fi
 }
+
 install_deps() {
   local sudo=""
   [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null && sudo="sudo"; }

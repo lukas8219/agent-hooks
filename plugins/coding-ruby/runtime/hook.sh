@@ -13,6 +13,8 @@
 #   Write, Edit, MultiEdit  Claude Code          tool_input.file_path + text
 #   apply_patch             Codex                tool_input.command holds the raw
 #                                                patch (*** Begin Patch ...)
+#   run_command             Antigravity          toolCall.args.CommandLine
+#   write_file, edit_file   Antigravity          toolCall.args.Path + text
 # A new harness with other tool names gets a branch in normalize below.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -23,18 +25,31 @@ shift
 [ "${1:-}" = --lang ] && export AGENT_HOOKS_LANGS=${2:-}
 
 payload=$(cat)
-case "$(printf '%s' "$payload" | jq -r '.hook_event_name // ""' 2>/dev/null)" in
+agy_event=$(printf '%s' "$payload" | jq -r '.hookEventName // ""' 2>/dev/null)
+harness=claude
+[ -n "$agy_event" ] && harness=antigravity
+
+allow_exit() {
+  if [ "$harness" = antigravity ]; then
+    [ "${phase:-}" = pre ] && echo '{"decision":"allow"}' || echo '{}'
+  fi
+  exit 0
+}
+
+case "${agy_event:-$(printf '%s' "$payload" | jq -r '.hook_event_name // ""' 2>/dev/null)}" in
   PreToolUse)  phase=pre ;;
   PostToolUse) phase=post ;;
-  *) exit 0 ;;
+  *) allow_exit ;;
 esac
 
-tool=$(printf '%s' "$payload" | jq -r '.tool_name // ""')
-file=$(printf '%s' "$payload" | jq -r '.tool_input.file_path // ""')
+tool=$(printf '%s' "$payload" | jq -r '.tool_name // .toolCall.name // ""')
+file=$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .toolCall.args.Path // ""')
 current=/dev/null
-[ "$tool" = Write ] && [ "$phase" = pre ] && [ -f "$file" ] && current=$file
+case "$tool" in
+  Write|write_file) [ "$phase" = pre ] && [ -f "$file" ] && current=$file ;;
+esac
 
-event=$(printf '%s' "$payload" | jq -c --arg phase "$phase" --rawfile current "$current" '
+event=$(printf '%s' "$payload" | jq -c --arg phase "$phase" --arg tool "$tool" --rawfile current "$current" '
   def text: if type == "array" then join(" ") else (. // "") end;
   def last_set(f; v): .files[(.files | length) - 1] |= (f = v);
   # Each file section of a patch becomes one edit whose before/after hold its
@@ -55,21 +70,28 @@ event=$(printf '%s' "$payload" | jq -c --arg phase "$phase" --rawfile current "$
        | .path |= (if startswith("/") then . else $cwd + "/" + . end)];
 
   (.cwd // env.PWD) as $cwd
-  | .tool_input as $in
+  | (.tool_input // .toolCall.args // {}) as $in
   | {phase: $phase, cwd: $cwd} + (
-      if .tool_name == "Bash" then
+      if $tool == "Bash" then
         {kind: "shell", command: ($in.command | text)}
-      elif .tool_name == "apply_patch" then
+      elif $tool == "run_command" then
+        {kind: "shell", command: ($in.CommandLine | text)}
+      elif $tool == "apply_patch" then
         {kind: "edit", edits: ($in.command | text | parse_patch($cwd))}
-      elif .tool_name == "Write" then
+      elif $tool == "Write" then
         {kind: "edit", edits: [{path: $in.file_path, before: $current, after: ($in.content // "")}]}
-      elif .tool_name == "Edit" then
+      elif $tool == "write_file" then
+        {kind: "edit", edits: [{path: $in.Path, before: $current,
+                                after: (if $in.Append then $current + ($in.Content // "") else ($in.Content // "") end)}]}
+      elif $tool == "Edit" then
         {kind: "edit", edits: [{path: $in.file_path, before: ($in.old_string // ""), after: ($in.new_string // "")}]}
-      elif .tool_name == "MultiEdit" then
+      elif $tool == "edit_file" then
+        {kind: "edit", edits: [{path: $in.Path, before: ($in.Target // ""), after: ($in.Replacement // "")}]}
+      elif $tool == "MultiEdit" then
         {kind: "edit", edits: [{path: $in.file_path,
                                 before: ([$in.edits[]?.old_string] | join("\n")),
                                 after:  ([$in.edits[]?.new_string] | join("\n"))}]}
-      else error("unhandled tool") end)' 2>/dev/null) || exit 0
-[ -n "$event" ] || exit 0
+      else error("unhandled tool") end)' 2>/dev/null) || allow_exit
+[ -n "$event" ] || allow_exit
 
-run_check "$check" "$event"
+run_check "$check" "$event" "$harness"

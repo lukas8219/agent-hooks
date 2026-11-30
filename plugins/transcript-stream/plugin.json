@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "transcript-stream",
+  "version": "1.0.0",
+  "description": "Publish incremental session transcripts to a LavinMQ stream over HTTP on every Stop event",
+  "author": {"name": "Lucas Polesello"},
+  "repository": "https://github.com/lukas8219/agent-hooks"
+}
